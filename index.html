@@ -24,7 +24,7 @@ input[type=search],select{height:44px;min-width:0;width:100%;border:1px solid va
 #panel .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #panel label{display:flex;gap:6px;align-items:center}
 #filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px 0}
-@media(max-width:560px){#filters{grid-template-columns:1fr}}
+#sr{grid-column:1/-1}@media(max-width:560px){#filters{grid-template-columns:1fr}}
 #status{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:4px 14px;color:var(--muted)}
 #list{max-width:44rem;margin:0 auto;padding:0 12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 12px}
@@ -39,6 +39,12 @@ blockquote{margin:.5em 0 .8em;padding-left:.8em;border-left:3px solid var(--acce
 mark{background:var(--mark);color:inherit;border-radius:2px}
 #more{display:block;margin:8px auto 90px;padding:0 20px}
 #up{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));box-shadow:0 2px 8px #0003}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.mk{height:36px;flex:none;font-size:14px}
+.mk::before{content:"○ "}
+.read .mk{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.read .mk::before{content:"✓ "}
+.card.read{opacity:.8}
 .empty{padding:28px 8px;text-align:center;color:var(--muted)}
 [hidden]{display:none!important}
 </style>
@@ -53,9 +59,10 @@ mark{background:var(--mark);color:inherit;border-radius:2px}
 <div id="panel" class="ui" hidden>
   <div><div class="row" style="justify-content:space-between"><span>Размер шрифта</span><b id="fsv"></b></div><input id="fs" type="range" min="14" max="34" step="1"></div>
   <div class="row"><span>Тема</span><button class="b" data-th="auto">Авто</button><button class="b" data-th="light">Светлая</button><button class="b" data-th="dark">Тёмная</button></div>
+  <div class="row"><span>Отметки прочтения</span><button class="b" id="clr">Снять все</button></div>
   <div><div style="margin-bottom:6px">Показывать толкования</div><div id="fathers" class="row"></div></div>
 </div>
-<div id="filters" class="ui"><select id="sb" aria-label="Добродетель"></select><select id="sc" aria-label="Подраздел"></select></div>
+<div id="filters" class="ui"><select id="sb" aria-label="Добродетель"></select><select id="sc" aria-label="Подраздел"></select><select id="sr" aria-label="Прочтение"><option value="">Все заповеди</option><option value="u">Непрочитанные</option><option value="r">Прочитанные</option></select></div>
 <div id="status" class="ui"><span id="cnt"></span><button class="b" id="reset" hidden>Сбросить</button></div>
 <main id="list"></main>
 <button class="b ui" id="more" hidden></button>
@@ -66,12 +73,16 @@ const $=s=>document.querySelector(s),PAGE=25;
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm=s=>s.toLowerCase().replace(/ё/g,'е');
 const rows=D.r.map(r=>({n:r[0],b:r[1],c:r[2],t:r.slice(3),h:norm(r.join(' '))}));
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)};
+const seen={};rows.forEach(r=>{const k=hash(r.n+'|'+r.t[0]);seen[k]=(seen[k]||0)+1;r.k=k+'.'+seen[k]});
+let R={};try{R=JSON.parse(localStorage.getItem('vdr')||'{}')}catch(e){}
+const saveR=()=>{try{localStorage.setItem('vdr',JSON.stringify(R))}catch(e){}};
 const names=D.h.slice(4,7);
 const bmap=new Map(),pair={};
 rows.forEach(r=>{if(!bmap.has(r.b))bmap.set(r.b,new Map());const m=bmap.get(r.b);m.set(r.c,(m.get(r.c)||0)+1)});
-let S={fs:19,theme:'auto',show:[1,1,1],q:'',b:'',c:''},list=[],shown=0,re=null;
+let S={fs:19,theme:'auto',show:[1,1,1],q:'',b:'',c:'',r:''},list=[],shown=0,re=null;
 try{Object.assign(S,JSON.parse(localStorage.getItem('vd')||'{}'))}catch(e){}
-S.q='';S.b='';S.c='';
+S.q='';S.b='';S.c='';S.r='';
 const save=()=>{try{localStorage.setItem('vd',JSON.stringify({fs:S.fs,theme:S.theme,show:S.show}))}catch(e){}};
 const cl=c=>c==='-'?'Без подраздела':c;
 function look(){
@@ -101,7 +112,8 @@ function hl(t){
 }
 function card(r){
   const sub=r.c&&r.c!=='-'?` › <button data-b="${esc(r.b)}" data-c="${esc(r.c)}">${hl(r.c)}</button>`:'';
-  let h=`<article class="card"><div class="meta">${hl(r.n)} <button data-b="${esc(r.b)}">${hl(r.b)}</button>${sub}</div>`;
+  const on=!!R[r.k];
+  let h=`<article class="card${on?' read':''}"><div class="hd"><div class="meta">${hl(r.n)} <button data-b="${esc(r.b)}">${hl(r.b)}</button>${sub}</div><button class="b mk" data-k="${r.k}" aria-pressed="${on}">Прочитано</button></div>`;
   if(r.t[0])h+=`<blockquote>${hl(r.t[0])}</blockquote>`;
   for(let i=0;i<3;i++)if(r.t[i+1])h+=`<section class="f f${i}"><h3>${esc(names[i])}</h3><p>${hl(r.t[i+1])}</p></section>`;
   return h+'</article>';
@@ -113,23 +125,28 @@ function more(){
   const left=list.length-shown;
   $('#more').hidden=!left;$('#more').textContent='Показать ещё ('+left+')';
 }
+function cnt(){$('#cnt').textContent='Найдено: '+list.length+' из '+rows.length+'; прочитано: '+rows.filter(r=>R[r.k]).length}
 function render(){
   const w=norm(S.q).split(/\s+/).filter(Boolean);
   re=w.length?new RegExp('('+w.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/[её]/g,'[её]')).join('|')+')','gi'):null;
-  list=rows.filter(r=>(!S.b||r.b===S.b)&&(!S.c||r.c===S.c)&&w.every(x=>r.h.includes(x)));
+  list=rows.filter(r=>(!S.b||r.b===S.b)&&(!S.c||r.c===S.c)&&(!S.r||(S.r==='r')===!!R[r.k])&&w.every(x=>r.h.includes(x)));
   $('#list').innerHTML='';shown=0;
   if(!list.length)$('#list').innerHTML='<div class="empty">Ничего не найдено. Измените запрос или сбросите фильтры.</div>';
   more();
-  $('#cnt').textContent='Найдено: '+list.length+' из '+rows.length;
-  $('#reset').hidden=!(S.q||S.b||S.c);
+  cnt();
+  $('#reset').hidden=!(S.q||S.b||S.c||S.r);
 }
 let tm;
 $('#q').oninput=e=>{clearTimeout(tm);tm=setTimeout(()=>{S.q=e.target.value;render()},150)};
 $('#sb').onchange=e=>{S.b=e.target.value;S.c='';fillC();render()};
 $('#sc').onchange=e=>{const v=e.target.value;if(v){[S.b,S.c]=v.split('||');}else S.c='';fillC();render()};
-$('#reset').onclick=()=>{S.q=S.b=S.c='';$('#q').value='';fillC();render();scrollTo(0,0)};
+$('#sr').onchange=e=>{S.r=e.target.value;render()};
+$('#clr').onclick=()=>{if(confirm('Снять все отметки прочтения?')){R={};saveR();render()}};
+$('#reset').onclick=()=>{S.q=S.b=S.c=S.r='';$('#sr').value='';$('#q').value='';fillC();render();scrollTo(0,0)};
 $('#more').onclick=more;
-$('#list').onclick=e=>{const b=e.target.closest('[data-b]');if(!b)return;S.b=b.dataset.b;S.c=b.dataset.c||'';fillC();render();scrollTo(0,0)};
+$('#list').onclick=e=>{const m=e.target.closest('.mk');
+  if(m){const k=m.dataset.k;if(R[k])delete R[k];else R[k]=1;saveR();m.setAttribute('aria-pressed',!!R[k]);m.closest('.card').classList.toggle('read',!!R[k]);cnt();return}
+  const b=e.target.closest('[data-b]');if(!b)return;S.b=b.dataset.b;S.c=b.dataset.c||'';fillC();render();scrollTo(0,0)};
 const setFs=v=>{S.fs=Math.max(14,Math.min(34,v));look();save()};
 $('#fm').onclick=()=>setFs(S.fs-2);$('#fp').onclick=()=>setFs(S.fs+2);
 $('#fs').oninput=e=>setFs(+e.target.value);
